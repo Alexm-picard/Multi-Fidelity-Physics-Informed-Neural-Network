@@ -38,7 +38,7 @@ On this data's ratios (0.2351 to 0.9000) the formula gives 11.43 to 65.86 MPa, t
 
 Why this source and not the alternatives:
 - Fitting A and B on the training split would build the low-fidelity source from the same measurements it is meant to supplement, and the 25-row runs would have to refit it on those 25 rows.
-- Abrams' own 1918 constants (14,000 psi and B = 7) are for the water-cement ratio by volume with 1918 cements, and their conversion to a mass ratio could not be confirmed from the primary source.
+- Abrams' own constants, as secondary sources give them (14,000 psi and B = 7), come from tests on 1918 cements, and whether his ratio was by volume or by mass could not be confirmed: the 1918 bulletin itself was not readable.
 
 ### Inputs
 
@@ -185,7 +185,7 @@ With the ratio as the only input, tuning chose the weakest physics weight, λ = 
 2. **It wasn't multi-fidelity.** The low- and high-fidelity sets both had 706 points at the same inputs, and the 20,000 extra low-fidelity points were only plotted. Now the formula is evaluated wherever it is needed (at every training and test input, and at 256 physics points per run), and the sample-size experiment trains on as few as 25 measured rows.
 3. **The physics term rewarded a larger correction.** It was mean(formula) minus mean(correction network), signed rather than squared, so making the correction larger lowered the loss. Now it is the squared residual of Abrams' law, which is zero only when the model follows the relation's rate of change.
 4. **There was no held-out evaluation.** The notebook trained on all 706 rows and reported only the training loss. Now every model is scored on test mixes it never saw, over 10 seeds, with RMSE, MAE and R².
-5. **The physics relation was in the wrong units.** In 984 / 4^(w/c), 984 is Abrams' 14,000 psi expressed in kgf/cm² (14,000 psi is 96.53 MPa, or 984.3 kgf/cm²). Read as MPa it was about ten times too large (282.58 to 710.34 on this data's ratios), and no source could be found for B = 4. Now one published relation in MPa supplies both the low-fidelity input and the physics term.
+5. **The physics relation was in the wrong units.** In 984 / 4^(w/c), 984 is 14,000 psi, the value usually cited for Abrams' constant, expressed in kgf/cm² (14,000 psi is 96.53 MPa, or 984.3 kgf/cm²). Read as MPa it was about ten times too large (282.58 to 710.34 on this data's ratios), and no source could be found for B = 4. Now one published relation in MPa supplies both the low-fidelity input and the physics term.
 
 Smaller changes: the ratio column is labeled as the water-to-binder ratio it is; the network is smaller (two hidden layers of 32 tanh units with a linear path, instead of five hidden layers of 32 LeakyReLU units with 40% dropout) because some runs have only 25 training rows, and tanh gives the smooth derivatives the physics term needs; and seeds and library versions are fixed.
 
