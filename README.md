@@ -1,60 +1,250 @@
-# Multi-Fidelity Physics-Informed Neural Network
+# Multi-Fidelity Physics-Informed Neural Network for Concrete Strength
 
-A PyTorch demonstration of a multi-fidelity physics-informed neural network (MF-PINN) that predicts concrete compressive strength from the water/cement (w/c) ratio. Final project for ECE 491, built with Max Ernenwein.
+A neural network that predicts the compressive strength of concrete by correcting a published empirical formula (Abrams' law) with measured data, trained with a physics term that penalizes departures from the formula's rate of decline. Across 10 random splits of the UCI concrete data, the physics-informed model was the most accurate with the fewest measurements: trained on 25 rows with all eight inputs, its test RMSE was 9.44 MPa against 9.97 for a plain network, lower in 8 of 10 splits. That gain was smaller than the variation between splits and was not consistent at 50 to 200 rows. With all training rows, giving the network the formula lowered RMSE from 7.28 to 6.73 MPa, and the physics term added nothing further. Details are in [Results](#5-results).
 
-![MF-PINN output compared with the measured data, the low-fidelity data and the correction network](images/MF_PINN_vs_LF_HF.png)
+## 1. What this is
 
-## What it does
+This repository started as my final project for ECE 491 (Deep Learning), built with Max Ernenwein. That version is kept exactly as submitted in [`original/`](original/) and at the tag [`v1-class-project`](https://github.com/Alexm-picard/Multi-Fidelity-Physics-Informed-Neural-Network/tree/v1-class-project).
 
-The notebook predicts compressive strength from one input, the water/cement ratio, by combining three sources of information:
+Everything else is my follow-up after the course: the same idea rebuilt as a reproducible study, with a published low-fidelity model on the right scale, a properly constrained physics term, held-out test data, four baselines, ten seeds and an experiment that varies how much measured data the models get. One command regenerates every number and figure below.
 
-- **High fidelity:** measured compressive strengths from `Concrete Compressive Strength.csv`.
-- **Low fidelity:** an analytical estimate, 1000 / (3.5 × w/c), with Gaussian noise (standard deviation 0.05) added, evaluated at the dataset's 706 w/c ratios.
-- **Physics:** the relation 984 / 4^(w/c), evaluated at 100 w/c ratios from 0.225 to 0.9 and used as an extra loss term.
+## 2. The problem and the multi-fidelity idea
 
-## Multi-fidelity approach
+Concrete strength is measured by casting cylinders, curing them for weeks and crushing them, so measurements are slow and expensive. Empirical formulas are free but rough. Multi-fidelity learning combines the two: plenty of cheap, approximate (low-fidelity) information and a few accurate (high-fidelity) measurements. This study asks one question: **when only a few measurements are available, does starting from a formula and a physics constraint help a neural network predict strength?**
 
-Two networks are trained together:
+Here the low-fidelity source is a closed-form formula, so its "plentiful data" costs nothing: it can be evaluated at any input. The network therefore takes the formula's value as an input and learns a correction to it, and a physics term keeps that correction consistent with how the formula depends on the water-to-binder ratio. That makes the method closer to **physics-informed residual learning** than to classic multi-fidelity learning, where the low-fidelity source (a cheap simulator, say) is only available as a set of samples and a separate network has to learn it first. The repository keeps its original name.
 
-1. `net_lf` learns the low-fidelity data.
-2. `net_corr` learns a correction. The multi-fidelity prediction is `net_lf(w/c) + net_corr(w/c)`, and it is fit to the measured strengths.
-3. The physics term is the mean difference between 984 / 4^(w/c) and the output of `net_corr` at the 100 physics points.
+## 3. The data
 
-The training loss weights the three parts:
+The data is the [Concrete Compressive Strength dataset](https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength) from the UCI Machine Learning Repository (I-Cheng Yeh, 1998, [doi:10.24432/C5PK67](https://doi.org/10.24432/C5PK67), CC BY 4.0). Each of its 1,030 rows is one laboratory test: the amounts of seven ingredients in kg per m³ of concrete (cement, blast furnace slag, fly ash, water, superplasticizer, coarse aggregate and fine aggregate), the age of the specimen in days and its measured compressive strength in MPa.
+
+- **The 28-day filter.** `original/Concrete Compressive Strength.csv` keeps the 706 rows tested at 28 days or more (ages 28 to 365 days). Checked against the raw UCI file (`Concrete_Data.xls`), it holds exactly the UCI rows aged 28 days or more, with the same values up to floating-point rounding, in a different order, plus one added column. (That check needs the raw file and an extra package to read it, so it is not part of the run script.)
+- **The water-to-binder ratio.** The added column is labeled "Water/Cement Ratio", but in every row it equals water / (cement + blast furnace slag + fly ash), all by mass. Slag and fly ash count as binder alongside cement, so this is the water-to-binder ratio (w/b). The new code renames the column "Water-to-binder ratio", recomputes it from the raw columns and checks that the two agree. The CSV itself is unchanged.
+- **Repeated mixes.** The 706 rows come from 421 mix designs. 141 of them appear more than once, mostly the same mix tested at different ages, and 16 rows repeat another row exactly. Every split therefore keeps all rows of a mix on one side, so no test mix is ever seen in training.
+
+Across the 706 rows, w/b runs from 0.2351 to 0.9000 and strength from 8.54 to 82.60 MPa (mean 41.45, standard deviation 15.35).
+
+## 4. The method
+
+### Low-fidelity model: Abrams' law with published constants
+
+`f_LF(w/b) = A / B^(w/b)`
+
+A and B come from Table 9-3 (metric) of the Portland Cement Association's *Design and Control of Concrete Mixtures* (S. H. Kosmatka, B. Kerkhoff and W. C. Panarese, 14th ed., 2002). The table relates the water-to-cementitious-materials ratio by mass to the 28-day compressive strength of non-air-entrained concrete, from 45 MPa at 0.38 down to 15 MPa at 0.79. [`src/low_fidelity.py`](src/low_fidelity.py) fits ln f = ln A - (w/b) ln B to the table's seven rows by least squares, which gives **A = 122.32 MPa and B = 13.927**, within 0.50 MPa of every row. No project data goes into the fit, so the formula is the same for every split and cannot leak test information.
+
+On this data's ratios (0.2351 to 0.9000) the formula gives 11.43 to 65.86 MPa, the same scale as the measured 8.54 to 82.60 MPa. It is still expected to be biased. The table describes plain portland-cement concrete at 28 days, while this data includes slag, fly ash, superplasticizer and ages up to 365 days, and feeding it w/b treats slag and fly ash as if they were cement. That is what makes it low fidelity.
+
+**Source check.** The table's values were taken from two reproductions: a [university course handout](https://faculty.kfupm.edu.sa/ce/sud/Teaching/CE%20303-131/Tables-Conc-Des.doc) (King Fahd University of Petroleum and Minerals, Word document) that reproduces the metric table, and a [Pennsylvania Aggregates and Concrete Association flyer](https://www.pacaweb.org/uploads/documents/WaterToCement.pdf) that reproduces the inch-pound version and attributes it to ACI 211.1. The PCA book itself was not available to check, and ACI 211.1 was not checked directly.
+
+Why this source and not the alternatives:
+- Fitting A and B on the training split would build the low-fidelity source from the same measurements it is meant to supplement, and the 25-row runs would have to refit it on those 25 rows.
+- Abrams' own 1918 constants (14,000 psi and B = 7) are for the water-cement ratio by volume with 1918 cements, and their conversion to a mass ratio could not be confirmed from the primary source.
+
+### Inputs
+
+Two input sets run on the same splits:
+- **All features:** w/b, binder content (cement + slag + fly ash), slag share of the binder, fly-ash share of the binder, superplasticizer, coarse aggregate, fine aggregate and the log of age. This is an invertible rewrite of the eight raw UCI inputs, so it carries exactly the same information. It makes w/b a separate input, so the physics term can change the ratio while the rest of the mix stays fixed.
+- **Ratio only:** w/b alone, as in the original project.
+
+### Networks
+
+Every neural model uses the same small network: a linear layer plus a multilayer perceptron with two hidden layers of 32 tanh units, on inputs standardized with statistics of its own training rows.
+- **HF-only NN:** `strength = mean + std * net(x)`.
+- **MF NN:** `strength = f_LF(w/b) + mean_r + std_r * net([x, f_LF(w/b)])`, where `mean_r` and `std_r` describe the training residuals (measured minus formula). The formula enters twice: as an extra input and as the baseline the network corrects. The linear layer lets the correction rescale the formula; splitting the correction into a linear and a nonlinear part follows the composite multi-fidelity network of Meng and Karniadakis (2020).
+- **MF-PINN:** the MF NN trained with the physics term below.
+
+With all features, the HF-only network has 1,386 trainable parameters and the MF networks 1,419 (the formula adds one input); with the ratio only, 1,155 and 1,188. Linear regression has 9 and 2.
+
+The formula is fed in directly rather than through a separate network trained on thousands of its samples, which is the classic multi-fidelity setup. Such a network would only reproduce a closed-form curve up to its own fitting error, and it would add choices (how many samples, over what range, what architecture) without adding information.
+
+### Physics term
+
+Abrams' law is the solution of df/d(w/b) = -ln(B) f: every 0.1 rise in w/b multiplies strength by the same factor, B^-0.1 = 0.768. The PINN adds this term to its loss:
 
 ```
-loss = 0.15 × low-fidelity MSE + 0.4 × high-fidelity MSE + 0.45 × physics term
+λ * mean( ((∂ŷ/∂(w/b) + ln(B) * ŷ) / s_y)² )
 ```
 
-Each network has one input, five hidden layers of 32 units with LeakyReLU activations and dropout (p = 0.4), and one output. Training uses Adam with a learning rate of 1e-4 for 6,000 epochs and prints the loss every 500 epochs.
+Here ŷ is the predicted strength, the derivative comes from autograd with the other inputs held fixed, and s_y is the standard deviation of strength in the training rows. The term is evaluated at 256 collocation points per run: training inputs with w/b redrawn uniformly between 0.38 and 0.79, the range the PCA table covers and so the range where the published relation is supported.
+- **What it constrains:** how fast strength falls as w/b rises, not its level. It is zero for C / B^(w/b) with any C, so the model can rescale the formula (and with all features, C can depend on the rest of the mix), but it pays for bending away from Abrams' rate of decline.
+- **Why it can't be gamed:** it is squared, so it is zero only when the model follows the relation, and departures in either direction cost. Pushing the output up or down can't lower it, unlike the original signed term.
+- **Its weight:** λ is chosen from {0.01, 0.1, 1, 10} together with the weight decay, on held-out data, as described next.
 
-## Dataset
+### Training, tuning and splits
 
-`Concrete Compressive Strength.csv` holds the 706 samples aged 28 days or more from the [Concrete Compressive Strength dataset](https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength) in the UCI Machine Learning Repository, which has 1,030 samples in all, plus one added column. Its columns are cement, blast furnace slag, fly ash, water, superplasticizer, coarse aggregate, fine aggregate, age (days), concrete compressive strength and the added water/cement ratio. In every row, that last column equals water / (cement + blast furnace slag + fly ash). The model uses only that column as input and the compressive strength as the target.
+- **Loss:** mean squared error on strength (scaled by s_y), plus an L2 penalty on the MLP weights (weight decay), plus the physics term for the PINN. Full-batch Adam with learning rate 1e-3, for up to 6,000 epochs.
+- **Tuning:** each neural model picks its weight decay from {1e-4, 1e-3, 1e-2}; the PINN picks weight decay and λ together (12 settings).
+  - **n ≤ 100:** grouped 5-fold cross-validation inside the n training rows picks the setting and the number of epochs (in steps of 10), and the model is then retrained on all n rows. The validation split is not used.
+  - **n = 200 and all:** each setting is trained on the n rows with early stopping on the fixed validation split.
+- **Splits:** for each of 10 seeds, the 421 mix designs are shuffled and 15% go to test, 15% to validation and 70% to training. Depending on the seed, that is 475 to 512 training rows, 95 to 126 validation rows and 95 to 118 test rows.
+- **Sample sizes:** the training rows are put in a seeded random order and the first n are used, for n = 25, 50, 100, 200 and all, so smaller training sets are nested inside larger ones. All five models see the same rows for a given seed and n, so their differences are paired.
 
-The dataset comes from I-Cheng Yeh, "Modeling of strength of high performance concrete using artificial neural networks," *Cement and Concrete Research*, vol. 28, no. 12, pp. 1797-1808, 1998.
+Nothing is fitted on test data:
 
-## Result
+| Fitted quantity | Fitted on |
+|---|---|
+| Formula constants A and B | The published table only |
+| Input and output scaling | The n training rows of the run (in cross-validation, the fold's training rows) |
+| Network weights, linear regression coefficients | The n training rows |
+| Weight decay, λ and number of epochs | Cross-validation inside the n training rows (n ≤ 100) or the validation split (n > 100) |
 
-The notebook's last cell plots the measured training data (red points), the low-fidelity data and the low-fidelity network's output (green), the correction network on its own (red line) and the combined MF-PINN output (black) against the w/c ratio, and saves the figure as `MF_PINN_vs_LF_HF.svg`. The green points also include 20,000 points from 1000 / 3.5^(w/c), in three ranges between 0.225 and 0.9, that the notebook generates for this plot only; training doesn't use them. The image at the top of this page is that figure, taken from the notebook's saved output. The notebook reports the training loss only; it does not compute a separate test metric.
+### Baselines and metrics
 
-## Stack
+The five models, all on the same splits and inputs:
+1. **Low-fidelity formula alone** (no training).
+2. **HF-only NN.**
+3. **Linear regression** (ordinary least squares).
+4. **MF NN, no physics** (the MF network with λ = 0).
+5. **MF-PINN.**
 
-Python, PyTorch, NumPy, pandas, Matplotlib and Jupyter. The notebook was made in Google Colab.
+Each is scored with RMSE, MAE and R² on the test split, reported as mean ± sample standard deviation over the 10 seeds.
 
-## How to run
+## 5. Results
+
+Every number below is a test-set metric over the 10 seeds, copied from [`results/results.md`](results/results.md), which the run script writes. RMSE and MAE are in MPa; for scale, measured strengths have a standard deviation of 15.35 MPa.
+
+![Test RMSE against the number of measured training rows, for both input sets](results/fig_rmse_vs_n.png)
+
+*Test RMSE against the number of measured training rows, mean over 10 seeds; bands show ± one standard deviation. The bands are wide partly because some test splits are harder than others for every model: the formula alone, which involves no training, varies by ± 1.51 MPa across seeds. The paired comparison below removes that shared variation.*
+
+**All features: test RMSE (MPa)**
+
+| Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
+|---|---|---|---|---|---|
+| Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
+| HF-only NN | 9.97 ± 1.38 | 8.32 ± 1.09 | 7.38 ± 0.95 | 6.89 ± 1.14 | 7.28 ± 1.06 |
+| Linear regression | 9.97 ± 1.40 | 8.20 ± 0.95 | 7.72 ± 0.99 | 7.44 ± 1.11 | 7.25 ± 0.99 |
+| MF NN, no physics | 9.84 ± 1.18 | 8.37 ± 1.16 | 7.47 ± 0.90 | 6.77 ± 0.87 | 6.73 ± 0.95 |
+| MF-PINN | 9.44 ± 1.59 | 8.42 ± 0.91 | 7.21 ± 0.92 | 6.91 ± 1.17 | 6.70 ± 0.98 |
+
+**Ratio only: test RMSE (MPa)**
+
+| Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
+|---|---|---|---|---|---|
+| Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
+| HF-only NN | 12.71 ± 3.19 | 10.77 ± 1.79 | 10.57 ± 1.74 | 9.96 ± 1.36 | 9.85 ± 1.30 |
+| Linear regression | 11.39 ± 2.06 | 10.86 ± 1.36 | 10.66 ± 1.50 | 10.59 ± 1.48 | 10.50 ± 1.43 |
+| MF NN, no physics | 11.16 ± 1.94 | 10.94 ± 1.90 | 10.19 ± 1.55 | 10.02 ± 1.51 | 9.85 ± 1.34 |
+| MF-PINN | 10.73 ± 1.34 | 10.11 ± 1.36 | 9.98 ± 1.54 | 10.10 ± 1.64 | 9.96 ± 1.55 |
+
+**A caveat on n = 200 and all.** For those columns the networks' settings and training lengths were chosen on the validation split (95 to 126 rows), which is labeled data beyond their n training rows. Linear regression and the formula have nothing to tune and don't use it. Those columns therefore slightly favor the networks, and they are somewhat optimistic for a setting where only n measurements exist. For n ≤ 100, tuning used cross-validation inside the n rows, so those columns use no other labeled data.
+
+**All features, all training rows: every metric**
+
+| Model | Test RMSE (MPa) | Test MAE (MPa) | Test R² |
+|---|---|---|---|
+| Low-fidelity formula | 10.58 ± 1.51 | 8.59 ± 1.12 | 0.516 ± 0.100 |
+| HF-only NN | 7.28 ± 1.06 | 5.21 ± 0.93 | 0.766 ± 0.070 |
+| Linear regression | 7.25 ± 0.99 | 5.65 ± 0.76 | 0.773 ± 0.046 |
+| MF NN, no physics | 6.73 ± 0.95 | 4.96 ± 0.81 | 0.801 ± 0.058 |
+| MF-PINN | 6.70 ± 0.98 | 4.91 ± 0.66 | 0.797 ± 0.076 |
+
+**All features: paired RMSE differences (MPa).** For each seed, the first model's RMSE minus the second's, then mean ± standard deviation over the seeds; negative means the first model is better. In brackets: the number of seeds, out of 10, in which the first model had the lower RMSE.
+
+| Training rows | MF-PINN minus HF-only NN | MF NN, no physics minus HF-only NN | MF-PINN minus MF NN, no physics | MF-PINN minus Linear regression |
+|---|---|---|---|---|
+| n = 25 | -0.53 ± 0.75 (8/10) | -0.13 ± 0.80 (6/10) | -0.40 ± 0.92 (8/10) | -0.53 ± 0.91 (6/10) |
+| n = 50 | +0.11 ± 1.12 (3/10) | +0.05 ± 1.27 (7/10) | +0.06 ± 1.20 (2/10) | +0.22 ± 0.66 (3/10) |
+| n = 100 | -0.17 ± 0.46 (5/10) | +0.09 ± 0.61 (4/10) | -0.26 ± 0.47 (7/10) | -0.51 ± 0.52 (8/10) |
+| n = 200 | +0.02 ± 0.60 (5/10) | -0.12 ± 0.46 (6/10) | +0.14 ± 0.77 (4/10) | -0.53 ± 0.47 (8/10) |
+| n = all | -0.58 ± 0.95 (7/10) | -0.55 ± 0.69 (8/10) | -0.04 ± 0.72 (6/10) | -0.55 ± 1.08 (8/10) |
+
+The same comparison for the ratio-only models is in [`results/results.md`](results/results.md), and the MAE and R² of every model at every size are in [`results/summary.csv`](results/summary.csv).
+
+### Where the multi-fidelity models help
+
+- **Few measurements, all features.** At n = 25 the MF-PINN has the lowest RMSE (9.44, against 9.97 for both the HF-only network and linear regression). It beats the HF-only network in 8 of 10 seeds and the same network without the physics term in 8 of 10, so the gain comes from the physics term rather than from the formula input alone.
+- **All training rows, all features.** Both MF models beat the HF-only network (the MF NN by 0.55 ± 0.69 MPa, in 8 of 10 seeds), and the MF-PINN beats linear regression in 8 of 10. Here the gain comes from the formula input: adding the physics term changes RMSE by -0.04 ± 0.72 MPa. Much of the gap comes from the HF-only network doing worse with all rows than with 200 (7.28 against 6.89), which the MF models did not.
+- **Ratio only, 50 and 100 rows.** The MF-PINN has the lowest RMSE (10.11 and 9.98, against 10.58 for the formula alone) and beats the HF-only network in 7 of 10 seeds at both sizes.
+
+### Where they don't
+
+- **All features, 50 to 200 rows.** No consistent gain: the MF-PINN beats the HF-only network in 3, 5 and 5 of 10 seeds, and at n = 50 linear regression has the lowest mean (8.20).
+- **The physics term beyond 25 rows, all features.** Against the same network without it, the MF-PINN wins in 2 of 10 seeds at n = 50, 7 at n = 100, 4 at n = 200 and 6 with all rows, and its average effect is 0.26 MPa or less in either direction.
+- **Ratio only, 25 rows.** No trained model beats the formula alone on average (the best, the MF-PINN, has 10.73 against 10.58). The HF-only network is erratic at this size (12.71 ± 3.19).
+- **Ratio only, 200 rows and up.** The MF-PINN is no better than the HF-only network (4 and 6 of 10 seeds). With w/b as the only input, no model gets R² above 0.582 even with all rows.
+- **Size of the gains.** Every gain over the HF-only network with all features is under 0.6 MPa on average, with a standard deviation across seeds larger than the gain itself. The amount of measured data and the choice of inputs matter far more: compare any model's n = 25 and n = all columns, or its n = all value in the two tables.
+
+### What the tuning chose
+
+With the ratio as the only input, tuning chose the weakest physics weight, λ = 0.01, in 9 of 10 seeds at n = 200 and 8 of 10 with all rows. With all features the choices were spread across the grid, with λ = 0.01 most common at n = 100 (7 of 10). The published rate of decline seems to be only a loose fit to this data, which is not surprising: it describes 28-day portland-cement concrete, while this data also includes slag, fly ash, superplasticizer and ages up to 365 days. The counts for every size, and the weight decays chosen, are in [`results/results.md`](results/results.md).
+
+### The other two figures
+
+![Predicted against measured strength on the test split of seed 0](results/fig_pred_vs_measured.png)
+
+*Predicted against measured strength on the test split of seed 0, for models trained on all training rows. The formula (left) underpredicts the strongest mixes. The ratio-only models (bottom row) form horizontal bands, because every row with the same ratio gets the same prediction. In seed 0, linear regression beats the MF-PINN at this size, which happened in only 2 of the 10 seeds, so the ranking in this panel differs from the 10-seed averages.*
+
+![Ratio-only models against the water-to-binder ratio, seed 0](results/fig_curves_ratio_only.png)
+
+*Ratio-only models against w/b for seed 0, trained on 25 rows (left) and on all training rows (right). The shaded band is the PCA table's range, where the physics term applies. With 25 rows, the HF-only network levels off at high ratios, while the MF models keep a curved decline like the formula's. With all rows, the networks without the physics term bend toward a cluster of measurements at w/b = 0.6, mostly mixes tested at several ages up to 365 days, while the MF-PINN stays smooth.*
+
+## 6. What changed from the original
+
+1. **The low-fidelity data was on the wrong scale.** The notebook's low-fidelity values, 1000 / (3.5 × ratio), ran from 317.46 to 1215.43 on this data, against measured strengths of 8.54 to 82.60 MPa. Now the low-fidelity model is a published relation in MPa that gives 11.43 to 65.86 on the same ratios.
+2. **It wasn't multi-fidelity.** The low- and high-fidelity sets both had 706 points at the same inputs, and the 20,000 extra low-fidelity points were only plotted. Now the formula is evaluated wherever it is needed (at every training and test input, and at 256 physics points per run), and the sample-size experiment trains on as few as 25 measured rows.
+3. **The physics term rewarded a larger correction.** It was mean(formula) minus mean(correction network), signed rather than squared, so making the correction larger lowered the loss. Now it is the squared residual of Abrams' law, which is zero only when the model follows the relation's rate of change.
+4. **There was no held-out evaluation.** The notebook trained on all 706 rows and reported only the training loss. Now every model is scored on test mixes it never saw, over 10 seeds, with RMSE, MAE and R².
+5. **The physics relation was in the wrong units.** In 984 / 4^(w/c), 984 is Abrams' 14,000 psi expressed in kgf/cm² (14,000 psi is 96.53 MPa, or 984.3 kgf/cm²). Read as MPa it was about ten times too large (282.58 to 710.34 on this data's ratios), and no source could be found for B = 4. Now one published relation in MPa supplies both the low-fidelity input and the physics term.
+
+Smaller changes: the ratio column is labeled as the water-to-binder ratio it is; the network is smaller (two hidden layers of 32 tanh units with a linear path, instead of five hidden layers of 32 LeakyReLU units with 40% dropout) because some runs have only 25 training rows, and tanh gives the smooth derivatives the physics term needs; and seeds and library versions are fixed.
+
+## 7. Limitations
+
+- **One small dataset.** 706 rows from 421 mixes. The 10 seeds re-split the same rows, so they show how sensitive the results are to the split and to initialization, not how they would carry over to new data. Their test splits overlap, so the counts out of 10 are not independent trials, and no significance tests were run.
+- **Small gains.** Where the multi-fidelity models beat the HF-only network with all features, the average gain is under 0.6 MPa, smaller than its standard deviation across seeds.
+- **A rough low-fidelity source.** The formula describes 28-day portland-cement concrete. Here it is fed w/b, which treats slag and fly ash as if they were cement, and applied to ages up to 365 days. Its constants come from reproductions of the PCA table, not the book itself, and ACI 211.1 was not checked directly.
+- **A narrow physics term.** It encodes only how strength falls as w/b rises, only between 0.38 and 0.79, and says nothing about age, slag, fly ash or superplasticizer.
+- **Not the classic multi-fidelity setting.** Because the formula is free to evaluate, this study doesn't test the case where low-fidelity data is a finite set of simulator runs that a network has to learn first.
+- **A small search.** One architecture, one learning rate, three weight decays and four physics weights. The MF-PINN chooses among 12 settings and the other networks among 3, which can help or hurt it when the tuning data is small.
+- **Validation data at n = 200 and all.** See the caveat under the results tables.
+- **Point predictions only.** The models give no uncertainty estimates.
+
+## 8. How to run
 
 ```bash
 git clone https://github.com/Alexm-picard/Multi-Fidelity-Physics-Informed-Neural-Network.git
 cd Multi-Fidelity-Physics-Informed-Neural-Network
-python -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install torch numpy pandas matplotlib jupyter
-jupyter notebook ECE_491_Final_Project_Max_Ernenwein_Alex_Picard.ipynb
+pip install -r requirements.txt
+python -m src.run_experiments
 ```
 
-Run all cells. The notebook reads `Concrete Compressive Strength.csv` from the folder it runs in, so in Google Colab upload the CSV first. It uses a GPU if PyTorch finds one and the CPU otherwise. It writes `model_lf.pt`, `model_corr.pt` and `MF_PINN_vs_LF_HF.svg`.
+This regenerates every table and figure in `results/`, overwriting the committed copies. The run in `results/` took 50.2 minutes with 10 worker processes on an Apple Silicon Mac. `--workers N` sets the number of processes (default: one per CPU core) and `--out DIR` writes somewhere else.
+
+Each training job seeds its own random number generators, and PyTorch runs single-threaded in deterministic mode, so the numbers don't depend on how many workers run or in what order. A full rerun from a fresh clone, in an environment newly installed from `requirements.txt` with a different Python 3.11 patch release, reproduced `runs.csv`, `summary.csv` and all three figures byte for byte; `results.md` differed only in the recorded run time and Python version. Other hardware or library builds may give slightly different numbers.
+
+For a quick check, `python -m src.run_experiments --seeds 1 --out quick_check` runs seed 0 only, in about 5 minutes on the same machine. Its `runs.csv` rows match the seed-0 rows of `results/runs.csv`; its ± values print as nan, because one seed has no spread.
+
+To run the original class notebook, install Jupyter (`pip install jupyter`) and open `original/ECE_491_Final_Project_Max_Ernenwein_Alex_Picard.ipynb`. It reads the CSV from its own folder.
+
+### Repository layout
+
+```
+original/   the ECE 491 notebook, its CSV and its result plot, unchanged
+src/
+  data.py            load the CSV, derive the inputs, split by mix design
+  low_fidelity.py    Abrams' law fitted to the PCA table
+  models.py          the network and the physics residual
+  train.py           training loop, tuning, linear baseline
+  report.py          metrics, tables and figures
+  run_experiments.py the entry point
+results/    written by the entry point
+  results.md         every table the README quotes, plus the run's software versions
+  runs.csv           one row per input set, seed, training size and model
+  summary.csv        mean and standard deviation of each metric
+  fig_*.png          the three figures
+```
+
+## References
+
+- I-C. Yeh, "Modeling of strength of high-performance concrete using artificial neural networks," *Cement and Concrete Research* 28(12), 1797-1808, 1998. [doi:10.1016/S0008-8846(98)00165-3](https://doi.org/10.1016/S0008-8846(98)00165-3)
+- I-C. Yeh, *Concrete Compressive Strength* [dataset], UCI Machine Learning Repository, 1998. [doi:10.24432/C5PK67](https://doi.org/10.24432/C5PK67)
+- S. H. Kosmatka, B. Kerkhoff and W. C. Panarese, *Design and Control of Concrete Mixtures*, 14th ed., Portland Cement Association, 2002, Table 9-3.
+- D. A. Abrams, *Design of Concrete Mixtures*, Bulletin 1, Structural Materials Research Laboratory, Lewis Institute, Chicago, 1918.
+- X. Meng and G. E. Karniadakis, "A composite neural network that learns from multi-fidelity data: Application to function approximation and inverse PDE problems," *Journal of Computational Physics* 401, 109020, 2020. [doi:10.1016/j.jcp.2019.109020](https://doi.org/10.1016/j.jcp.2019.109020)
 
 ## Credits
 
-Built with Max Ernenwein for ECE 491.
+The original ECE 491 project was built with Max Ernenwein. The revision is my follow-up.
