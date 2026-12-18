@@ -1,4 +1,5 @@
 """Metrics, tables and figures for results/."""
+import math
 import platform
 
 import matplotlib
@@ -119,17 +120,54 @@ def size_table(runs, variant, sizes):
 COMPARISONS = [("mf_pinn", "hf_only"), ("mf", "hf_only"), ("mf_pinn", "mf"), ("mf_pinn", "linear")]
 
 
-def paired_table(runs, variant, sizes):
-    """Per-seed RMSE differences (first model minus second) and how often the first wins."""
+def sign_test_p(wins, n):
+    """Two-sided exact sign test: the chance of a split of wins at least this uneven
+    if each model were equally likely to win each seed."""
+    k = min(wins, n - wins)
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+
+
+def wilcoxon_p(d):
+    """Two-sided exact Wilcoxon signed-rank test on paired differences (zeros dropped),
+    by enumerating every pattern of signs, which is exact for ten seeds."""
+    d = np.asarray(d, dtype=float)
+    d = d[d != 0]
+    ranks = pd.Series(np.abs(d)).rank().to_numpy()             # average ranks for ties
+    signs = (np.arange(2 ** len(d))[:, None] >> np.arange(len(d))) & 1
+    w_null, center = signs @ ranks, ranks.sum() / 2            # W+ under every sign pattern
+    w = ranks[d > 0].sum()
+    return float(np.mean(np.abs(w_null - center) >= abs(w - center) - 1e-9))
+
+
+def paired_diffs(runs, variant, size, a, b):
+    """Per-seed test RMSE of model a minus model b."""
     p = runs[runs.variant == variant].pivot_table(index=["size", "seed"], columns="model", values="rmse")
+    return (p.loc[size, a] - p.loc[size, b]).to_numpy()
+
+
+def paired_table(runs, variant, sizes):
+    """Per-seed RMSE differences (first model minus second), wins and a Wilcoxon p-value."""
     rows = []
     for s in sizes:
         cells = []
         for a, b in COMPARISONS:
-            d = (p.loc[s, a] - p.loc[s, b]).to_numpy()
-            cells.append(f"{d.mean():+.2f} ± {d.std(ddof=1):.2f} ({int((d < 0).sum())}/{len(d)})")
+            d = paired_diffs(runs, variant, s, a, b)
+            cells.append(f"{d.mean():+.2f} ± {d.std(ddof=1):.2f} ({int((d < 0).sum())}/{len(d)}, "
+                         f"p = {wilcoxon_p(d):.3f})")
         rows.append([f"n = {s}"] + cells)
     return md_table(["Training rows"] + [f"{LABELS[a]} minus {LABELS[b]}" for a, b in COMPARISONS], rows)
+
+
+def tests_table(runs, variant, sizes, a="mf_pinn", b="hf_only"):
+    """Paired tests of one model against another at each training size."""
+    rows = []
+    for s in sizes:
+        d = paired_diffs(runs, variant, s, a, b)
+        wins, n = int((d < 0).sum()), int((d != 0).sum())
+        rows.append([f"n = {s}", f"{d.mean():+.2f} ± {d.std(ddof=1):.2f}", f"{wins}/{len(d)}",
+                     f"{sign_test_p(wins, n):.3f}", f"{wilcoxon_p(d):.3f}"])
+    return md_table(["Training rows", "Mean difference (MPa)", f"{LABELS[a]} lower in",
+                     "Sign test p", "Wilcoxon signed-rank p"], rows)
 
 
 def choice_table(runs, variant, sizes):
@@ -153,14 +191,29 @@ def write_markdown(df, runs, out, sizes, elapsed, workers):
              "`summary.csv` and `runs.csv`.", "",
              f"Seeds: {runs.seed.nunique()}. `all` means the whole training split: "
              f"{n_all.min()} to {n_all.max()} rows depending on the seed.", ""]
+    n_seeds = runs.seed.nunique()
+    pvals = [wilcoxon_p(paired_diffs(runs, v, s, a, b)) for v in VARIANTS for s in sizes for a, b in COMPARISONS]
+    n_tests = len(pvals)
     for v, title in VARIANTS.items():
         parts += [f"## {title}: all training rows", "", main_table(runs, v), "",
                   f"## {title}: test RMSE (MPa) against training rows", "", size_table(runs, v, sizes), "",
                   f"## {title}: paired RMSE differences (MPa)", "",
                   "First model minus second, per seed, then mean ± std; negative means the first "
-                  "model is better. In brackets: seeds where the first model had the lower RMSE.", "",
+                  "model is better. In brackets: seeds where the first model had the lower RMSE, "
+                  "and the two-sided exact Wilcoxon signed-rank p-value of the per-seed differences.", "",
                   paired_table(runs, v, sizes), "",
+                  f"## {title}: MF-PINN against HF-only NN, paired tests", "",
+                  tests_table(runs, v, sizes), "",
                   f"## {title}: settings chosen for the MF-PINN", "", choice_table(runs, v, sizes), ""]
+    parts += ["## About the p-values", "",
+              f"Both tests are two-sided and exact, on the {n_seeds} per-seed differences. They treat "
+              "the seeds as independent, but the seeds' test splits overlap, so the p-values are if "
+              f"anything too small. They are not corrected for the {n_tests} comparisons in the paired "
+              f"tables: {sum(p < 0.05 for p in pvals)} of the {n_tests} Wilcoxon p-values are below "
+              f"0.05, and {sum(p < 0.05 / n_tests for p in pvals) or 'none'} below {0.05 / n_tests:.5f}, the "
+              f"Bonferroni threshold for {n_tests} comparisons. With {n_seeds} seeds the sign test gives p = "
+              + ", ".join(f"{sign_test_p(k, n_seeds):.3f} for {k} of {n_seeds}"
+                          for k in range(n_seeds, max(n_seeds - 4, 0), -1)) + ".", ""]
     parts += ["## Data, formula and splits", "", md_table(["Quantity", "Value"], data_facts(df, sorted(runs.seed.unique()))), "",
               "## Model sizes", "", parameter_counts(), "",
               "## Run", "",

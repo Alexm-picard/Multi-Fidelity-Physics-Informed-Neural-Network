@@ -26,15 +26,25 @@ Seeds: 10. `all` means the whole training split: 475 to 512 rows depending on th
 
 ## All features: paired RMSE differences (MPa)
 
-First model minus second, per seed, then mean ± std; negative means the first model is better. In brackets: seeds where the first model had the lower RMSE.
+First model minus second, per seed, then mean ± std; negative means the first model is better. In brackets: seeds where the first model had the lower RMSE, and the two-sided exact Wilcoxon signed-rank p-value of the per-seed differences.
 
 | Training rows | MF-PINN minus HF-only NN | MF NN, no physics minus HF-only NN | MF-PINN minus MF NN, no physics | MF-PINN minus Linear regression |
 |---|---|---|---|---|
-| n = 25 | -0.53 ± 0.75 (8/10) | -0.13 ± 0.80 (6/10) | -0.40 ± 0.92 (8/10) | -0.53 ± 0.91 (6/10) |
-| n = 50 | +0.11 ± 1.12 (3/10) | +0.05 ± 1.27 (7/10) | +0.06 ± 1.20 (2/10) | +0.22 ± 0.66 (3/10) |
-| n = 100 | -0.17 ± 0.46 (5/10) | +0.09 ± 0.61 (4/10) | -0.26 ± 0.47 (7/10) | -0.51 ± 0.52 (8/10) |
-| n = 200 | +0.02 ± 0.60 (5/10) | -0.12 ± 0.46 (6/10) | +0.14 ± 0.77 (4/10) | -0.53 ± 0.47 (8/10) |
-| n = all | -0.58 ± 0.95 (7/10) | -0.55 ± 0.69 (8/10) | -0.04 ± 0.72 (6/10) | -0.55 ± 1.08 (8/10) |
+| n = 25 | -0.53 ± 0.75 (8/10, p = 0.064) | -0.13 ± 0.80 (6/10, p = 0.557) | -0.40 ± 0.92 (8/10, p = 0.160) | -0.53 ± 0.91 (6/10, p = 0.131) |
+| n = 50 | +0.11 ± 1.12 (3/10, p = 0.375) | +0.05 ± 1.27 (7/10, p = 0.432) | +0.06 ± 1.20 (2/10, p = 0.322) | +0.22 ± 0.66 (3/10, p = 0.375) |
+| n = 100 | -0.17 ± 0.46 (5/10, p = 0.557) | +0.09 ± 0.61 (4/10, p = 0.695) | -0.26 ± 0.47 (7/10, p = 0.160) | -0.51 ± 0.52 (8/10, p = 0.027) |
+| n = 200 | +0.02 ± 0.60 (5/10, p = 0.846) | -0.12 ± 0.46 (6/10, p = 0.375) | +0.14 ± 0.77 (4/10, p = 0.922) | -0.53 ± 0.47 (8/10, p = 0.014) |
+| n = all | -0.58 ± 0.95 (7/10, p = 0.105) | -0.55 ± 0.69 (8/10, p = 0.037) | -0.04 ± 0.72 (6/10, p = 0.695) | -0.55 ± 1.08 (8/10, p = 0.131) |
+
+## All features: MF-PINN against HF-only NN, paired tests
+
+| Training rows | Mean difference (MPa) | MF-PINN lower in | Sign test p | Wilcoxon signed-rank p |
+|---|---|---|---|---|
+| n = 25 | -0.53 ± 0.75 | 8/10 | 0.109 | 0.064 |
+| n = 50 | +0.11 ± 1.12 | 3/10 | 0.344 | 0.375 |
+| n = 100 | -0.17 ± 0.46 | 5/10 | 1.000 | 0.557 |
+| n = 200 | +0.02 ± 0.60 | 5/10 | 1.000 | 0.846 |
+| n = all | -0.58 ± 0.95 | 7/10 | 0.344 | 0.105 |
 
 ## All features: settings chosen for the MF-PINN
 
@@ -68,15 +78,25 @@ First model minus second, per seed, then mean ± std; negative means the first m
 
 ## Ratio only: paired RMSE differences (MPa)
 
-First model minus second, per seed, then mean ± std; negative means the first model is better. In brackets: seeds where the first model had the lower RMSE.
+First model minus second, per seed, then mean ± std; negative means the first model is better. In brackets: seeds where the first model had the lower RMSE, and the two-sided exact Wilcoxon signed-rank p-value of the per-seed differences.
 
 | Training rows | MF-PINN minus HF-only NN | MF NN, no physics minus HF-only NN | MF-PINN minus MF NN, no physics | MF-PINN minus Linear regression |
 |---|---|---|---|---|
-| n = 25 | -1.98 ± 2.40 (8/10) | -1.55 ± 2.45 (8/10) | -0.43 ± 1.15 (7/10) | -0.67 ± 1.04 (7/10) |
-| n = 50 | -0.65 ± 1.28 (7/10) | +0.18 ± 1.76 (7/10) | -0.83 ± 1.76 (6/10) | -0.75 ± 0.55 (8/10) |
-| n = 100 | -0.58 ± 1.08 (7/10) | -0.38 ± 0.75 (5/10) | -0.21 ± 0.59 (7/10) | -0.68 ± 0.53 (9/10) |
-| n = 200 | +0.14 ± 0.63 (4/10) | +0.06 ± 0.27 (4/10) | +0.08 ± 0.68 (3/10) | -0.49 ± 0.59 (8/10) |
-| n = all | +0.11 ± 0.65 (6/10) | +0.00 ± 0.08 (4/10) | +0.11 ± 0.63 (6/10) | -0.53 ± 0.48 (9/10) |
+| n = 25 | -1.98 ± 2.40 (8/10, p = 0.027) | -1.55 ± 2.45 (8/10, p = 0.027) | -0.43 ± 1.15 (7/10, p = 0.275) | -0.67 ± 1.04 (7/10, p = 0.064) |
+| n = 50 | -0.65 ± 1.28 (7/10, p = 0.160) | +0.18 ± 1.76 (7/10, p = 0.193) | -0.83 ± 1.76 (6/10, p = 0.275) | -0.75 ± 0.55 (8/10, p = 0.010) |
+| n = 100 | -0.58 ± 1.08 (7/10, p = 0.105) | -0.38 ± 0.75 (5/10, p = 0.322) | -0.21 ± 0.59 (7/10, p = 0.232) | -0.68 ± 0.53 (9/10, p = 0.010) |
+| n = 200 | +0.14 ± 0.63 (4/10, p = 0.432) | +0.06 ± 0.27 (4/10, p = 0.375) | +0.08 ± 0.68 (3/10, p = 0.432) | -0.49 ± 0.59 (8/10, p = 0.064) |
+| n = all | +0.11 ± 0.65 (6/10, p = 0.770) | +0.00 ± 0.08 (4/10, p = 0.846) | +0.11 ± 0.63 (6/10, p = 0.770) | -0.53 ± 0.48 (9/10, p = 0.010) |
+
+## Ratio only: MF-PINN against HF-only NN, paired tests
+
+| Training rows | Mean difference (MPa) | MF-PINN lower in | Sign test p | Wilcoxon signed-rank p |
+|---|---|---|---|---|
+| n = 25 | -1.98 ± 2.40 | 8/10 | 0.109 | 0.027 |
+| n = 50 | -0.65 ± 1.28 | 7/10 | 0.344 | 0.160 |
+| n = 100 | -0.58 ± 1.08 | 7/10 | 0.344 | 0.105 |
+| n = 200 | +0.14 ± 0.63 | 4/10 | 0.754 | 0.432 |
+| n = all | +0.11 ± 0.65 | 6/10 | 0.754 | 0.770 |
 
 ## Ratio only: settings chosen for the MF-PINN
 
@@ -87,6 +107,10 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 100 | cv | 6 | 3 | 0 | 1 | 5 | 1 | 4 |
 | n = 200 | validation | 9 | 1 | 0 | 0 | 9 | 0 | 1 |
 | n = all | validation | 8 | 2 | 0 | 0 | 10 | 0 | 0 |
+
+## About the p-values
+
+Both tests are two-sided and exact, on the 10 per-seed differences. They treat the seeds as independent, but the seeds' test splits overlap, so the p-values are if anything too small. They are not corrected for the 40 comparisons in the paired tables: 8 of the 40 Wilcoxon p-values are below 0.05, and none below 0.00125, the Bonferroni threshold for 40 comparisons. With 10 seeds the sign test gives p = 0.002 for 10 of 10, 0.021 for 9 of 10, 0.109 for 8 of 10, 0.344 for 7 of 10.
 
 ## Data, formula and splits
 

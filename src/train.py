@@ -67,17 +67,18 @@ def train(x, y, use_lf, weight_decay, lam, seed, epochs=MAX_EPOCHS, x_val=None, 
     return model, np.array(curve)
 
 
-def fit_tuned(name, x, y, groups, x_val, y_val, seed):
+def fit_tuned(name, x, y, groups, x_val, y_val, seed, cv=None):
     """Choose weight decay (and the physics weight) on held-out data, return the model.
 
     n <= CV_MAX_N: grouped k-fold CV inside the n training rows picks the setting and the
     number of epochs, then the model is retrained on all n rows. The validation split is
     not used. Larger n: each setting is trained on the n rows with early stopping on the
-    fixed validation split. Either way the test split is never seen.
+    fixed validation split. Either way the test split is never seen. cv=True or False
+    forces one of the two (check_tuning.py uses this); the default picks by size.
     """
     use_lf = NEURAL_MODELS[name]
     best, model = None, None
-    if len(x) <= CV_MAX_N:
+    if (len(x) <= CV_MAX_N) if cv is None else cv:
         folds = list(GroupKFold(n_splits=CV_FOLDS).split(groups, groups=groups))
         for wd, lam in search_space(name):
             pooled = 0.0
