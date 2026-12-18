@@ -45,10 +45,9 @@ def run_job(job):
     x = torch.tensor(df[FEATURES[variant]].to_numpy(), dtype=torch.float32)
     y = torch.tensor(df[TARGET].to_numpy(), dtype=torch.float32)
     mix = df["mix_id"].to_numpy()
-    train, val, test = split_by_mix(mix, seed)
+    train, _, test = split_by_mix(mix, seed)   # the validation rows stay out of training
     rows = training_rows(train, size)
-    model, best = fit_tuned(name, x[rows], y[rows], mix[rows], x[val], y[val],
-                            seed=1000 * seed + SIZES.index(size))
+    model, best = fit_tuned(name, x[rows], y[rows], mix[rows], seed=1000 * seed + SIZES.index(size))
     with torch.no_grad():
         pred = model(x[test]).double().numpy()
         grid = None

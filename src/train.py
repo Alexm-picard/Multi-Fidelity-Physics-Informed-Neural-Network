@@ -16,8 +16,7 @@ EVAL_EVERY = 10            # epochs between held-out checks
 N_COLLOCATION = 256        # physics points per training run
 WEIGHT_DECAYS = (1e-4, 1e-3, 1e-2)
 LAMBDAS = (0.01, 0.1, 1.0, 10.0)
-CV_MAX_N = 100             # training sets this small are tuned by k-fold CV inside them
-CV_FOLDS = 5
+CV_FOLDS = 5               # grouped k-fold CV inside the training rows, at every training size
 
 # Neural models and whether they use the low-fidelity formula.
 NEURAL_MODELS = {"mf_pinn": True, "mf": True, "hf_only": False}
@@ -67,18 +66,18 @@ def train(x, y, use_lf, weight_decay, lam, seed, epochs=MAX_EPOCHS, x_val=None, 
     return model, np.array(curve)
 
 
-def fit_tuned(name, x, y, groups, x_val, y_val, seed, cv=None):
+def fit_tuned(name, x, y, groups, seed, cv=True, x_val=None, y_val=None):
     """Choose weight decay (and the physics weight) on held-out data, return the model.
 
-    n <= CV_MAX_N: grouped k-fold CV inside the n training rows picks the setting and the
-    number of epochs, then the model is retrained on all n rows. The validation split is
-    not used. Larger n: each setting is trained on the n rows with early stopping on the
-    fixed validation split. Either way the test split is never seen. cv=True or False
-    forces one of the two (check_tuning.py uses this); the default picks by size.
+    cv=True, used for every result: grouped k-fold CV inside the n training rows picks the
+    setting and the number of epochs, then the model is retrained on all n rows. Nothing
+    outside the n rows is used. cv=False: each setting is trained on the n rows with early
+    stopping on (x_val, y_val). The first full run tuned that way for n > 100, and
+    check_tuning.py uses it to compare the two procedures. The test split is never seen.
     """
     use_lf = NEURAL_MODELS[name]
     best, model = None, None
-    if (len(x) <= CV_MAX_N) if cv is None else cv:
+    if cv:
         folds = list(GroupKFold(n_splits=CV_FOLDS).split(groups, groups=groups))
         for wd, lam in search_space(name):
             pooled = 0.0

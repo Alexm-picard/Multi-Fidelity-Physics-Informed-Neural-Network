@@ -9,20 +9,20 @@ Seeds: 10. `all` means the whole training split: 475 to 512 rows depending on th
 | Model | Test RMSE (MPa) | Test MAE (MPa) | Test R² |
 |---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 8.59 ± 1.12 | 0.516 ± 0.100 |
-| HF-only NN | 7.28 ± 1.06 | 5.21 ± 0.93 | 0.766 ± 0.070 |
+| HF-only NN | 6.82 ± 1.09 | 5.06 ± 0.82 | 0.795 ± 0.061 |
 | Linear regression | 7.25 ± 0.99 | 5.65 ± 0.76 | 0.773 ± 0.046 |
-| MF NN, no physics | 6.73 ± 0.95 | 4.96 ± 0.81 | 0.801 ± 0.058 |
-| MF-PINN | 6.70 ± 0.98 | 4.91 ± 0.66 | 0.797 ± 0.076 |
+| MF NN, no physics | 6.68 ± 1.04 | 5.03 ± 0.78 | 0.800 ± 0.073 |
+| MF-PINN | 6.58 ± 0.94 | 4.91 ± 0.70 | 0.808 ± 0.057 |
 
 ## All features: test RMSE (MPa) against training rows
 
 | Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
 |---|---|---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
-| HF-only NN | 9.97 ± 1.38 | 8.32 ± 1.09 | 7.38 ± 0.95 | 6.89 ± 1.14 | 7.28 ± 1.06 |
+| HF-only NN | 9.97 ± 1.38 | 8.32 ± 1.09 | 7.38 ± 0.95 | 7.07 ± 0.96 | 6.82 ± 1.09 |
 | Linear regression | 9.97 ± 1.40 | 8.20 ± 0.95 | 7.72 ± 0.99 | 7.44 ± 1.11 | 7.25 ± 0.99 |
-| MF NN, no physics | 9.84 ± 1.18 | 8.37 ± 1.16 | 7.47 ± 0.90 | 6.77 ± 0.87 | 6.73 ± 0.95 |
-| MF-PINN | 9.44 ± 1.59 | 8.42 ± 0.91 | 7.21 ± 0.92 | 6.91 ± 1.17 | 6.70 ± 0.98 |
+| MF NN, no physics | 9.84 ± 1.18 | 8.37 ± 1.16 | 7.47 ± 0.90 | 7.05 ± 0.90 | 6.68 ± 1.04 |
+| MF-PINN | 9.44 ± 1.59 | 8.42 ± 0.91 | 7.21 ± 0.92 | 6.91 ± 1.07 | 6.58 ± 0.94 |
 
 ## All features: paired RMSE differences (MPa)
 
@@ -33,8 +33,8 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | -0.53 ± 0.75 (8/10, p = 0.064) | -0.13 ± 0.80 (6/10, p = 0.557) | -0.40 ± 0.92 (8/10, p = 0.160) | -0.53 ± 0.91 (6/10, p = 0.131) |
 | n = 50 | +0.11 ± 1.12 (3/10, p = 0.375) | +0.05 ± 1.27 (7/10, p = 0.432) | +0.06 ± 1.20 (2/10, p = 0.322) | +0.22 ± 0.66 (3/10, p = 0.375) |
 | n = 100 | -0.17 ± 0.46 (5/10, p = 0.557) | +0.09 ± 0.61 (4/10, p = 0.695) | -0.26 ± 0.47 (7/10, p = 0.160) | -0.51 ± 0.52 (8/10, p = 0.027) |
-| n = 200 | +0.02 ± 0.60 (5/10, p = 0.846) | -0.12 ± 0.46 (6/10, p = 0.375) | +0.14 ± 0.77 (4/10, p = 0.922) | -0.53 ± 0.47 (8/10, p = 0.014) |
-| n = all | -0.58 ± 0.95 (7/10, p = 0.105) | -0.55 ± 0.69 (8/10, p = 0.037) | -0.04 ± 0.72 (6/10, p = 0.695) | -0.55 ± 1.08 (8/10, p = 0.131) |
+| n = 200 | -0.16 ± 0.90 (5/10, p = 0.922) | -0.03 ± 0.72 (4/10, p = 0.922) | -0.14 ± 0.75 (7/10, p = 0.275) | -0.53 ± 0.69 (8/10, p = 0.064) |
+| n = all | -0.23 ± 0.75 (7/10, p = 0.375) | -0.14 ± 0.91 (6/10, p = 0.492) | -0.10 ± 0.45 (5/10, p = 0.492) | -0.66 ± 0.90 (9/10, p = 0.037) |
 
 ## All features: MF-PINN against HF-only NN, paired tests
 
@@ -43,8 +43,8 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | -0.53 ± 0.75 | 8/10 | 0.109 | 0.064 |
 | n = 50 | +0.11 ± 1.12 | 3/10 | 0.344 | 0.375 |
 | n = 100 | -0.17 ± 0.46 | 5/10 | 1.000 | 0.557 |
-| n = 200 | +0.02 ± 0.60 | 5/10 | 1.000 | 0.846 |
-| n = all | -0.58 ± 0.95 | 7/10 | 0.344 | 0.105 |
+| n = 200 | -0.16 ± 0.90 | 5/10 | 1.000 | 0.922 |
+| n = all | -0.23 ± 0.75 | 7/10 | 0.344 | 0.375 |
 
 ## All features: settings chosen for the MF-PINN
 
@@ -53,28 +53,28 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | cv | 5 | 1 | 3 | 1 | 2 | 3 | 5 |
 | n = 50 | cv | 4 | 3 | 1 | 2 | 5 | 3 | 2 |
 | n = 100 | cv | 7 | 1 | 1 | 1 | 2 | 0 | 8 |
-| n = 200 | validation | 3 | 2 | 3 | 2 | 5 | 1 | 4 |
-| n = all | validation | 3 | 3 | 4 | 0 | 5 | 4 | 1 |
+| n = 200 | cv | 9 | 0 | 0 | 1 | 5 | 1 | 4 |
+| n = all | cv | 5 | 2 | 3 | 0 | 5 | 4 | 1 |
 
 ## Ratio only: all training rows
 
 | Model | Test RMSE (MPa) | Test MAE (MPa) | Test R² |
 |---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 8.59 ± 1.12 | 0.516 ± 0.100 |
-| HF-only NN | 9.85 ± 1.30 | 8.02 ± 1.13 | 0.582 ± 0.067 |
+| HF-only NN | 10.14 ± 1.72 | 8.14 ± 1.28 | 0.560 ± 0.072 |
 | Linear regression | 10.50 ± 1.43 | 8.51 ± 1.19 | 0.526 ± 0.077 |
-| MF NN, no physics | 9.85 ± 1.34 | 7.99 ± 1.15 | 0.582 ± 0.069 |
-| MF-PINN | 9.96 ± 1.55 | 8.03 ± 1.31 | 0.570 ± 0.092 |
+| MF NN, no physics | 10.21 ± 1.74 | 8.20 ± 1.29 | 0.554 ± 0.073 |
+| MF-PINN | 10.22 ± 1.97 | 8.15 ± 1.45 | 0.547 ± 0.120 |
 
 ## Ratio only: test RMSE (MPa) against training rows
 
 | Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
 |---|---|---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
-| HF-only NN | 12.71 ± 3.19 | 10.77 ± 1.79 | 10.57 ± 1.74 | 9.96 ± 1.36 | 9.85 ± 1.30 |
+| HF-only NN | 12.71 ± 3.19 | 10.77 ± 1.79 | 10.57 ± 1.74 | 9.97 ± 1.40 | 10.14 ± 1.72 |
 | Linear regression | 11.39 ± 2.06 | 10.86 ± 1.36 | 10.66 ± 1.50 | 10.59 ± 1.48 | 10.50 ± 1.43 |
-| MF NN, no physics | 11.16 ± 1.94 | 10.94 ± 1.90 | 10.19 ± 1.55 | 10.02 ± 1.51 | 9.85 ± 1.34 |
-| MF-PINN | 10.73 ± 1.34 | 10.11 ± 1.36 | 9.98 ± 1.54 | 10.10 ± 1.64 | 9.96 ± 1.55 |
+| MF NN, no physics | 11.16 ± 1.94 | 10.94 ± 1.90 | 10.19 ± 1.55 | 10.17 ± 1.27 | 10.21 ± 1.74 |
+| MF-PINN | 10.73 ± 1.34 | 10.11 ± 1.36 | 9.98 ± 1.54 | 10.15 ± 1.91 | 10.22 ± 1.97 |
 
 ## Ratio only: paired RMSE differences (MPa)
 
@@ -85,8 +85,8 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | -1.98 ± 2.40 (8/10, p = 0.027) | -1.55 ± 2.45 (8/10, p = 0.027) | -0.43 ± 1.15 (7/10, p = 0.275) | -0.67 ± 1.04 (7/10, p = 0.064) |
 | n = 50 | -0.65 ± 1.28 (7/10, p = 0.160) | +0.18 ± 1.76 (7/10, p = 0.193) | -0.83 ± 1.76 (6/10, p = 0.275) | -0.75 ± 0.55 (8/10, p = 0.010) |
 | n = 100 | -0.58 ± 1.08 (7/10, p = 0.105) | -0.38 ± 0.75 (5/10, p = 0.322) | -0.21 ± 0.59 (7/10, p = 0.232) | -0.68 ± 0.53 (9/10, p = 0.010) |
-| n = 200 | +0.14 ± 0.63 (4/10, p = 0.432) | +0.06 ± 0.27 (4/10, p = 0.375) | +0.08 ± 0.68 (3/10, p = 0.432) | -0.49 ± 0.59 (8/10, p = 0.064) |
-| n = all | +0.11 ± 0.65 (6/10, p = 0.770) | +0.00 ± 0.08 (4/10, p = 0.846) | +0.11 ± 0.63 (6/10, p = 0.770) | -0.53 ± 0.48 (9/10, p = 0.010) |
+| n = 200 | +0.19 ± 0.89 (5/10, p = 1.000) | +0.20 ± 0.90 (5/10, p = 1.000) | -0.02 ± 1.38 (5/10, p = 0.770) | -0.44 ± 0.65 (8/10, p = 0.105) |
+| n = all | +0.08 ± 0.74 (6/10, p = 1.000) | +0.07 ± 0.17 (1/10, p = 0.084) | +0.01 ± 0.68 (6/10, p = 0.922) | -0.28 ± 0.89 (8/10, p = 0.131) |
 
 ## Ratio only: MF-PINN against HF-only NN, paired tests
 
@@ -95,8 +95,8 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | -1.98 ± 2.40 | 8/10 | 0.109 | 0.027 |
 | n = 50 | -0.65 ± 1.28 | 7/10 | 0.344 | 0.160 |
 | n = 100 | -0.58 ± 1.08 | 7/10 | 0.344 | 0.105 |
-| n = 200 | +0.14 ± 0.63 | 4/10 | 0.754 | 0.432 |
-| n = all | +0.11 ± 0.65 | 6/10 | 0.754 | 0.770 |
+| n = 200 | +0.19 ± 0.89 | 5/10 | 1.000 | 1.000 |
+| n = all | +0.08 ± 0.74 | 6/10 | 0.754 | 1.000 |
 
 ## Ratio only: settings chosen for the MF-PINN
 
@@ -105,12 +105,12 @@ First model minus second, per seed, then mean ± std; negative means the first m
 | n = 25 | cv | 3 | 3 | 2 | 2 | 8 | 0 | 2 |
 | n = 50 | cv | 6 | 2 | 0 | 2 | 5 | 1 | 4 |
 | n = 100 | cv | 6 | 3 | 0 | 1 | 5 | 1 | 4 |
-| n = 200 | validation | 9 | 1 | 0 | 0 | 9 | 0 | 1 |
-| n = all | validation | 8 | 2 | 0 | 0 | 10 | 0 | 0 |
+| n = 200 | cv | 9 | 0 | 1 | 0 | 8 | 1 | 1 |
+| n = all | cv | 10 | 0 | 0 | 0 | 10 | 0 | 0 |
 
 ## About the p-values
 
-Both tests are two-sided and exact, on the 10 per-seed differences. They treat the seeds as independent, but the seeds' test splits overlap, so the p-values are if anything too small. They are not corrected for the 40 comparisons in the paired tables: 8 of the 40 Wilcoxon p-values are below 0.05, and none below 0.00125, the Bonferroni threshold for 40 comparisons. With 10 seeds the sign test gives p = 0.002 for 10 of 10, 0.021 for 9 of 10, 0.109 for 8 of 10, 0.344 for 7 of 10.
+Both tests are two-sided and exact, on the 10 per-seed differences. They treat the seeds as independent, but the seeds' test splits overlap, so the p-values are if anything too small. They are not corrected for the 40 comparisons in the paired tables: 6 of the 40 Wilcoxon p-values are below 0.05, and none below 0.00125, the Bonferroni threshold for 40 comparisons. With 10 seeds the sign test gives p = 0.002 for 10 of 10, 0.021 for 9 of 10, 0.109 for 8 of 10, 0.344 for 7 of 10.
 
 ## Data, formula and splits
 
@@ -150,7 +150,7 @@ Both tests are two-sided and exact, on the 10 per-seed differences. They treat t
 
 | Item | Value |
 |---|---|
-| Wall-clock time (min) | 50.2 |
+| Wall-clock time (min) | 67.5 |
 | Worker processes | 10 |
 | Python | 3.11.15 |
 | PyTorch | 2.16.0 |
