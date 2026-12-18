@@ -1,12 +1,12 @@
 # Multi-Fidelity Physics-Informed Neural Network for Concrete Strength
 
-A neural network that predicts the compressive strength of concrete by correcting a published empirical formula (Abrams' law) with measured data, trained with a physics term that penalizes departures from the formula's rate of decline. It is compared with four baselines on 10 random splits of the UCI concrete data, grouped by mix design, at five training-set sizes. With 25 measured rows and all eight inputs, the physics-informed model had the lowest mean test RMSE, 9.44 MPa against 9.97 for a plain network, and was lower in 8 of 10 splits, but the difference is not statistically significant (Wilcoxon signed-rank p = 0.064). At 50 to 200 rows there was no consistent difference, and the results with 200 or more rows are affected by a tuning problem found after the run. The amount of measured data and the choice of inputs matter far more than the choice of model. Details are in [Results](#5-results).
+A neural network that predicts the compressive strength of concrete by correcting a published empirical formula (Abrams' law) with measured data, trained with a physics term that penalizes departures from the formula's rate of decline. It is compared with four baselines on 10 random splits of the UCI concrete data, grouped by mix design, at five training-set sizes. With all eight inputs, the physics-informed model had the lowest mean test RMSE of the five models at four of the five sizes, but its differences from a plain network were small and none is statistically significant. The largest, and the closest to significance, is with 25 measured rows: 9.44 MPa against 9.97, lower in 8 of 10 splits (Wilcoxon signed-rank p = 0.064). The amount of measured data and the choice of inputs matter far more than the choice of model. Details are in [Results](#5-results). The tuning procedure was changed after a first full run; the reasons, and what had been seen before the change, are [in the method](#why-cross-validation-at-every-size).
 
 ## 1. What this is
 
 This repository started as my final project for ECE 491 (Deep Learning), built with Max Ernenwein. That version is kept exactly as submitted in [`original/`](original/) and at the tag [`v1-class-project`](https://github.com/Alexm-picard/Multi-Fidelity-Physics-Informed-Neural-Network/tree/v1-class-project).
 
-Everything else is my follow-up after the course: the same idea rebuilt as a reproducible study, with a published low-fidelity model on the right scale, a properly constrained physics term, held-out test data, four baselines, ten seeds and an experiment that varies how much measured data the models get. One command regenerates every number and figure below.
+Everything else is my follow-up after the course: the same idea rebuilt as a reproducible study, with a published low-fidelity model on the right scale, a properly constrained physics term, held-out test data, four baselines, ten seeds and an experiment that varies how much measured data the models get. Every number and figure below can be regenerated from a clean checkout ([How to run](#8-how-to-run)).
 
 ## 2. The problem and the multi-fidelity idea
 
@@ -73,10 +73,8 @@ Here ŷ is the predicted strength, the derivative comes from autograd with the o
 ### Training, tuning and splits
 
 - **Loss:** mean squared error on strength (scaled by s_y), plus an L2 penalty on the MLP weights (weight decay), plus the physics term for the PINN. Full-batch Adam with learning rate 1e-3, for up to 6,000 epochs.
-- **Tuning:** each neural model picks its weight decay from {1e-4, 1e-3, 1e-2}; the PINN picks weight decay and λ together (12 settings).
-  - **n ≤ 100:** grouped 5-fold cross-validation inside the n training rows picks the setting and the number of epochs (in steps of 10), and the model is then retrained on all n rows. The validation split is not used.
-  - **n = 200 and all:** each setting is trained on the n rows with early stopping on the fixed validation split. This turned out to be unreliable; see the tuning problem under [Results](#5-results).
-- **Splits:** for each of 10 seeds, the 421 mix designs are shuffled and 15% go to test, 15% to validation and 70% to training. Depending on the seed, that is 475 to 512 training rows, 95 to 126 validation rows and 95 to 118 test rows.
+- **Tuning:** each neural model picks its weight decay from {1e-4, 1e-3, 1e-2}; the PINN picks weight decay and λ together (12 settings). At every training size, grouped 5-fold cross-validation inside the n training rows, with folds split by mix design, picks the setting and the number of epochs (in steps of 10), and the model is then retrained on all n rows. The reasons for this procedure are [below](#why-cross-validation-at-every-size).
+- **Splits:** for each of 10 seeds, the 421 mix designs are shuffled and 15% go to test, 15% to validation and 70% to training. Depending on the seed, that is 475 to 512 training rows, 95 to 126 validation rows and 95 to 118 test rows. The results don't use the validation split; only the tuning check below does. It stays out of training, so the training rows are the same as in the first run.
 - **Sample sizes:** the training rows are put in a seeded random order and the first n are used, for n = 25, 50, 100, 200 and all, so smaller training sets are nested inside larger ones. All five models see the same rows for a given seed and n, so their differences are paired.
 
 Nothing is fitted on test data:
@@ -86,7 +84,37 @@ Nothing is fitted on test data:
 | Formula constants A and B | The published table only |
 | Input and output scaling | The n training rows of the run (in cross-validation, the fold's training rows) |
 | Network weights, linear regression coefficients | The n training rows |
-| Weight decay, λ and number of epochs | Cross-validation inside the n training rows (n ≤ 100) or the validation split (n > 100) |
+| Weight decay, λ and number of epochs | Cross-validation inside the n training rows |
+
+### Why cross-validation at every size
+
+Tuning uses the same procedure at every training size, for three reasons:
+- **One procedure throughout.** A switch of procedure between n = 100 and n = 200 could move the results between those sizes by itself, and that would be hard to tell apart from the effect of more data.
+- **No extra labeled data.** Cross-validation uses only the n training rows. Tuning on a separate validation split would give the networks labeled data that linear regression and the formula don't use.
+- **The alternative proved unreliable here.** [`src/check_tuning.py`](src/check_tuning.py) compares the two procedures at n = 200 and all, on validation data only. It cuts each seed's validation split into two halves by mix design. Early stopping on the validation split selects on one half and is scored on the other, both ways round; cross-validation, which never sees the validation split, is scored on the same two halves.
+
+**Validation RMSE (MPa), all features, mean over 10 seeds.** From [`results/tuning_check.md`](results/tuning_check.md); no test data is used.
+
+| Model | Tuning | n = 200 | n = all | All rows better in |
+|---|---|---|---|---|
+| HF-only NN | Early stopping on the validation split | 6.79 | 6.84 | 4/10 |
+| HF-only NN | Cross-validation inside the training rows | 7.01 | 6.49 | 9/10 |
+| MF NN, no physics | Early stopping on the validation split | 6.85 | 6.89 | 4/10 |
+| MF NN, no physics | Cross-validation inside the training rows | 6.71 | 6.44 | 8/10 |
+
+With early stopping on the validation split, neither network does better with all rows than with 200, and with all rows the HF-only network most often chooses the weakest weight decay (1e-4, in 7 of 10 seeds). With cross-validation, both networks do better with all rows. Cross-validation is not better for the HF-only network at n = 200 (7.01 against 6.79), so it is not a uniform win, but only under cross-validation do both networks improve with more data.
+
+**A change after the first full run.** The first full run of all 10 seeds used cross-validation only at n ≤ 100, and early stopping on the validation split at n = 200 and all. In that run the HF-only network's test RMSE with all features rose from 6.89 at n = 200 to 7.28 with all rows, while linear regression's fell. The check above, which uses no test data, traced the rise to the tuning, so tuning was switched to cross-validation at every size and all 10 seeds were rerun. The decision was not blind to the test set: the first run's test results, including how each seed's RMSE changed from n = 200 to all, had been seen before it was made. The training rows, seeds and everything else stayed the same, so only the networks' n = 200 and all results changed.
+
+**Test RMSE (MPa), mean over 10 seeds: first run → rerun.**
+
+| Model | All features, n = 200 | All features, all | Ratio only, n = 200 | Ratio only, all |
+|---|---|---|---|---|
+| HF-only NN | 6.89 → 7.07 | 7.28 → 6.82 | 9.96 → 9.97 | 9.85 → 10.14 |
+| MF NN, no physics | 6.77 → 7.05 | 6.73 → 6.68 | 10.02 → 10.17 | 9.85 → 10.21 |
+| MF-PINN | 6.91 → 6.91 | 6.70 → 6.58 | 10.10 → 10.15 | 9.96 → 10.22 |
+
+The change lowered the networks' RMSE with all features and all rows, and raised it in the other nine cells, though for the MF-PINN at n = 200 only in the fourth decimal. It also shrank the multi-fidelity networks' lead over the HF-only network with all features and all rows, from 0.58 to 0.23 MPa for the MF-PINN and from 0.55 to 0.14 MPa for the MF NN. The first run's results are archived in [`results/first_run_results.md`](results/first_run_results.md).
 
 ### Baselines and metrics
 
@@ -101,7 +129,7 @@ Each is scored with RMSE, MAE and R² on the test split, reported as mean ± sam
 
 ## 5. Results
 
-Every number below is a test-set metric over the 10 seeds, copied from [`results/results.md`](results/results.md), which the run script writes, except in the tuning check, which uses validation data only. RMSE and MAE are in MPa; for scale, measured strengths have a standard deviation of 15.35 MPa.
+Every number below is a test-set metric over the 10 seeds, copied from [`results/results.md`](results/results.md), which the run script writes. RMSE and MAE are in MPa; for scale, measured strengths have a standard deviation of 15.35 MPa.
 
 ![Test RMSE against the number of measured training rows, for both input sets](results/fig_rmse_vs_n.png)
 
@@ -112,45 +140,30 @@ Every number below is a test-set metric over the 10 seeds, copied from [`results
 | Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
 |---|---|---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
-| HF-only NN | 9.97 ± 1.38 | 8.32 ± 1.09 | 7.38 ± 0.95 | 6.89 ± 1.14 | 7.28 ± 1.06 |
+| HF-only NN | 9.97 ± 1.38 | 8.32 ± 1.09 | 7.38 ± 0.95 | 7.07 ± 0.96 | 6.82 ± 1.09 |
 | Linear regression | 9.97 ± 1.40 | 8.20 ± 0.95 | 7.72 ± 0.99 | 7.44 ± 1.11 | 7.25 ± 0.99 |
-| MF NN, no physics | 9.84 ± 1.18 | 8.37 ± 1.16 | 7.47 ± 0.90 | 6.77 ± 0.87 | 6.73 ± 0.95 |
-| MF-PINN | 9.44 ± 1.59 | 8.42 ± 0.91 | 7.21 ± 0.92 | 6.91 ± 1.17 | 6.70 ± 0.98 |
+| MF NN, no physics | 9.84 ± 1.18 | 8.37 ± 1.16 | 7.47 ± 0.90 | 7.05 ± 0.90 | 6.68 ± 1.04 |
+| MF-PINN | 9.44 ± 1.59 | 8.42 ± 0.91 | 7.21 ± 0.92 | 6.91 ± 1.07 | 6.58 ± 0.94 |
 
 **Ratio only: test RMSE (MPa)**
 
 | Model | n = 25 | n = 50 | n = 100 | n = 200 | n = all |
 |---|---|---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 | 10.58 ± 1.51 |
-| HF-only NN | 12.71 ± 3.19 | 10.77 ± 1.79 | 10.57 ± 1.74 | 9.96 ± 1.36 | 9.85 ± 1.30 |
+| HF-only NN | 12.71 ± 3.19 | 10.77 ± 1.79 | 10.57 ± 1.74 | 9.97 ± 1.40 | 10.14 ± 1.72 |
 | Linear regression | 11.39 ± 2.06 | 10.86 ± 1.36 | 10.66 ± 1.50 | 10.59 ± 1.48 | 10.50 ± 1.43 |
-| MF NN, no physics | 11.16 ± 1.94 | 10.94 ± 1.90 | 10.19 ± 1.55 | 10.02 ± 1.51 | 9.85 ± 1.34 |
-| MF-PINN | 10.73 ± 1.34 | 10.11 ± 1.36 | 9.98 ± 1.54 | 10.10 ± 1.64 | 9.96 ± 1.55 |
-
-**A known problem with the tuning at n = 200 and all.** For those columns the networks chose their weight decay and training length by early stopping on the validation split (95 to 126 rows), not by cross-validation inside the training rows as for n ≤ 100. Two things follow. First, the validation split is labeled data beyond the n training rows, which linear regression and the formula don't use, so those columns slightly favor the networks. Second, and more important, the choice turned out to be unreliable. The clearest sign is the HF-only network with all features: its test RMSE rises from 6.89 at n = 200 to 7.28 with all rows, while linear regression's falls. Training wasn't cut short: none of these runs reached the 6,000-epoch limit.
-
-A check that uses only the validation split, [`src/check_tuning.py`](src/check_tuning.py), cuts it into two halves by mix design, selects each network's setting on one half and scores it on the other. Selected that way, neither the HF-only nor the MF network does better with all rows than with 200, and with all rows the HF-only network in the main run most often chose the weakest weight decay (1e-4, in 7 of 10 seeds). Tuned instead by cross-validation inside the training rows, both networks improve with all rows:
-
-**Validation RMSE (MPa), all features, mean over 10 seeds.** From [`results/tuning_check.md`](results/tuning_check.md); no test data is used.
-
-| Model | Tuning | n = 200 | n = all | All rows better in |
-|---|---|---|---|---|
-| HF-only NN | Validation split, as in the results above | 6.79 | 6.84 | 4/10 |
-| HF-only NN | Cross-validation inside the training rows | 7.01 | 6.49 | 9/10 |
-| MF NN, no physics | Validation split, as in the results above | 6.85 | 6.89 | 4/10 |
-| MF NN, no physics | Cross-validation inside the training rows | 6.71 | 6.44 | 8/10 |
-
-So the HF-only network's rise with all rows most likely comes from the tuning, not from the data. Cross-validation is not better at n = 200 for the HF-only network (7.01 against 6.79), but it improves both networks with all rows and uses no labeled data beyond the training rows. The fix is to tune by cross-validation at every size. It is not yet applied to the results here, because that means rerunning all 10 seeds. Until then, the networks' n = 200 and all columns are the least reliable in this study.
+| MF NN, no physics | 11.16 ± 1.94 | 10.94 ± 1.90 | 10.19 ± 1.55 | 10.17 ± 1.27 | 10.21 ± 1.74 |
+| MF-PINN | 10.73 ± 1.34 | 10.11 ± 1.36 | 9.98 ± 1.54 | 10.15 ± 1.91 | 10.22 ± 1.97 |
 
 **All features, all training rows: every metric**
 
 | Model | Test RMSE (MPa) | Test MAE (MPa) | Test R² |
 |---|---|---|---|
 | Low-fidelity formula | 10.58 ± 1.51 | 8.59 ± 1.12 | 0.516 ± 0.100 |
-| HF-only NN | 7.28 ± 1.06 | 5.21 ± 0.93 | 0.766 ± 0.070 |
+| HF-only NN | 6.82 ± 1.09 | 5.06 ± 0.82 | 0.795 ± 0.061 |
 | Linear regression | 7.25 ± 0.99 | 5.65 ± 0.76 | 0.773 ± 0.046 |
-| MF NN, no physics | 6.73 ± 0.95 | 4.96 ± 0.81 | 0.801 ± 0.058 |
-| MF-PINN | 6.70 ± 0.98 | 4.91 ± 0.66 | 0.797 ± 0.076 |
+| MF NN, no physics | 6.68 ± 1.04 | 5.03 ± 0.78 | 0.800 ± 0.073 |
+| MF-PINN | 6.58 ± 0.94 | 4.91 ± 0.70 | 0.808 ± 0.057 |
 
 **All features: is the MF-PINN better than the HF-only network?** For each seed, the MF-PINN's test RMSE minus the HF-only network's; then the mean ± standard deviation of those differences, and two-sided exact tests on them.
 
@@ -159,8 +172,8 @@ So the HF-only network's rise with all rows most likely comes from the tuning, n
 | n = 25 | -0.53 ± 0.75 | 8/10 | 0.109 | 0.064 |
 | n = 50 | +0.11 ± 1.12 | 3/10 | 0.344 | 0.375 |
 | n = 100 | -0.17 ± 0.46 | 5/10 | 1.000 | 0.557 |
-| n = 200 | +0.02 ± 0.60 | 5/10 | 1.000 | 0.846 |
-| n = all | -0.58 ± 0.95 | 7/10 | 0.344 | 0.105 |
+| n = 200 | -0.16 ± 0.90 | 5/10 | 1.000 | 0.922 |
+| n = all | -0.23 ± 0.75 | 7/10 | 0.344 | 0.375 |
 
 None of these differences is statistically significant at the 0.05 level; the closest is n = 25.
 
@@ -171,37 +184,38 @@ None of these differences is statistically significant at the 0.05 level; the cl
 | n = 25 | -0.53 ± 0.75 (8/10, p = 0.064) | -0.13 ± 0.80 (6/10, p = 0.557) | -0.40 ± 0.92 (8/10, p = 0.160) | -0.53 ± 0.91 (6/10, p = 0.131) |
 | n = 50 | +0.11 ± 1.12 (3/10, p = 0.375) | +0.05 ± 1.27 (7/10, p = 0.432) | +0.06 ± 1.20 (2/10, p = 0.322) | +0.22 ± 0.66 (3/10, p = 0.375) |
 | n = 100 | -0.17 ± 0.46 (5/10, p = 0.557) | +0.09 ± 0.61 (4/10, p = 0.695) | -0.26 ± 0.47 (7/10, p = 0.160) | -0.51 ± 0.52 (8/10, p = 0.027) |
-| n = 200 | +0.02 ± 0.60 (5/10, p = 0.846) | -0.12 ± 0.46 (6/10, p = 0.375) | +0.14 ± 0.77 (4/10, p = 0.922) | -0.53 ± 0.47 (8/10, p = 0.014) |
-| n = all | -0.58 ± 0.95 (7/10, p = 0.105) | -0.55 ± 0.69 (8/10, p = 0.037) | -0.04 ± 0.72 (6/10, p = 0.695) | -0.55 ± 1.08 (8/10, p = 0.131) |
+| n = 200 | -0.16 ± 0.90 (5/10, p = 0.922) | -0.03 ± 0.72 (4/10, p = 0.922) | -0.14 ± 0.75 (7/10, p = 0.275) | -0.53 ± 0.69 (8/10, p = 0.064) |
+| n = all | -0.23 ± 0.75 (7/10, p = 0.375) | -0.14 ± 0.91 (6/10, p = 0.492) | -0.10 ± 0.45 (5/10, p = 0.492) | -0.66 ± 0.90 (9/10, p = 0.037) |
 
-**About the p-values.** The tests treat the 10 seeds as independent, but their test splits overlap, so the p-values are if anything too small. They are also not corrected for multiple comparisons: across both input sets, 8 of the 40 paired comparisons have p below 0.05, and none is below 0.00125, the Bonferroni threshold for 40 comparisons. With 10 seeds, a sign test needs 9 wins out of 10 to reach p below 0.05 (p = 0.021; 8 of 10 gives 0.109). The ratio-only comparisons are in [`results/results.md`](results/results.md), and the MAE and R² of every model at every size are in [`results/summary.csv`](results/summary.csv).
+**About the p-values.** The tests treat the 10 seeds as independent, but their test splits overlap, so the p-values are if anything too small. They are also not corrected for multiple comparisons: across both input sets, 6 of the 40 paired comparisons have p below 0.05, and none is below 0.00125, the Bonferroni threshold for 40 comparisons. With 10 seeds, a sign test needs 9 wins out of 10 to reach p below 0.05 (p = 0.021; 8 of 10 gives 0.109). The ratio-only comparisons are in [`results/results.md`](results/results.md), and the MAE and R² of every model at every size are in [`results/summary.csv`](results/summary.csv).
 
 ### Where the multi-fidelity models do better
 
 No difference in this study survives a correction for the number of comparisons, so read these as tendencies, not established effects.
 
 - **Few measurements, all features.** At n = 25 the MF-PINN has the lowest mean RMSE (9.44, against 9.97 for both the HF-only network and linear regression). It is lower than the HF-only network in 8 of 10 seeds (p = 0.064) and lower than the same network without the physics term in 8 of 10 (p = 0.160), so what advantage there is comes from the physics term rather than from the formula input alone.
-- **Against linear regression.** With all features, the MF-PINN's RMSE is lower in 8 of 10 seeds at n = 100, 200 and all (p = 0.027, 0.014 and 0.131). With the ratio only, its mean RMSE is lower at every size, with p = 0.010 at n = 50, 100 and all. At n = 200 and all these comparisons are subject to the tuning problem above.
+- **Lowest mean RMSE at most sizes, all features.** The MF-PINN's mean RMSE is the lowest of the five models at n = 25, 100, 200 and all (9.44, 7.21, 6.91 and 6.58), but from n = 100 up it leads the next-best model by only 0.10 to 0.17 MPa.
+- **Against linear regression.** With all features, the MF-PINN's RMSE is lower than linear regression's in 8 of 10 seeds at n = 100 and 200 and in 9 of 10 with all rows (p = 0.027, 0.064 and 0.037). The HF-only network also beats linear regression on average from n = 100 up, so this is an advantage of the networks, not only of the MF-PINN. With the ratio only, the MF-PINN's mean RMSE is lower than linear regression's at every size, with p = 0.010 at n = 50 and 100.
 - **Ratio only, 25 to 100 rows.** The MF-PINN has the lowest mean RMSE of the trained models (10.73, 10.11 and 9.98) and is lower than the HF-only network in 8, 7 and 7 of 10 seeds (p = 0.027, 0.160 and 0.105). At n = 25 the HF-only network is erratic (12.71 ± 3.19).
 
 ### Where they don't
 
-- **All features, 50 to 200 rows.** No consistent difference: the MF-PINN's RMSE is lower than the HF-only network's in 3, 5 and 5 of 10 seeds, and at n = 50 linear regression has the lowest mean (8.20).
-- **The physics term beyond 25 rows, all features.** Against the same network without it, the MF-PINN's RMSE is lower in 2 of 10 seeds at n = 50, 7 at n = 100, 4 at n = 200 and 6 with all rows, and its average effect is 0.26 MPa or less in either direction.
-- **The formula input with all rows, all features.** The MF NN's test RMSE is lower than the HF-only network's in 8 of 10 seeds (-0.55 ± 0.69 MPa, p = 0.037), but the validation data don't confirm it: there the two networks are about equal with all rows under either tuning (6.84 against 6.89 MPa as tuned in the main run, 6.49 against 6.44 with cross-validation). The gap is more likely a product of the tuning problem described above than a benefit of the formula.
+- **All features, against the HF-only network beyond 25 rows.** The MF-PINN's RMSE is lower in 3, 5, 5 and 7 of 10 seeds at n = 50, 100, 200 and all. The mean differences range from -0.23 to +0.11 MPa, and the smallest p is 0.375. At n = 50 linear regression has the lowest mean (8.20).
+- **The physics term beyond 25 rows, all features.** Against the same network without it, the MF-PINN's RMSE is lower in 2 of 10 seeds at n = 50, 7 at n = 100, 7 at n = 200 and 5 with all rows; the mean differences range from -0.26 to +0.06 MPa, and the smallest p is 0.160.
+- **The formula input without the physics term, all features.** Against the HF-only network, the MF NN's mean differences range from -0.14 to +0.09 MPa across the five sizes; it is lower in 6, 7, 4, 4 and 6 of 10 seeds, and the smallest p is 0.432.
 - **Ratio only, 25 rows.** No trained model beats the formula alone on average (the best, the MF-PINN, has 10.73 against 10.58).
-- **Ratio only, 200 rows and up.** The MF-PINN is no better than the HF-only network (4 and 6 of 10 seeds). With w/b as the only input, no model gets R² above 0.582 even with all rows.
+- **Ratio only, 200 rows and up.** The MF-PINN is no better than the HF-only network (lower in 5 and 6 of 10 seeds), and none of the networks has a lower mean RMSE with all rows than with 200 (for example 10.14 against 9.97 for the HF-only network). With w/b as the only input, no model gets R² above 0.560 with all rows.
 - **Size of the gains.** Every gain over the HF-only network with all features is under 0.6 MPa on average, with a standard deviation across seeds larger than the gain itself. The amount of measured data and the choice of inputs matter far more: compare any model's n = 25 and n = all columns, or its n = all value in the two tables.
 
 ### What the tuning chose
 
-With the ratio as the only input, tuning chose the weakest physics weight, λ = 0.01, in 9 of 10 seeds at n = 200 and 8 of 10 with all rows; those two sizes used the validation-split tuning found unreliable above, so read their counts with care. With all features the choices were spread across the grid, with λ = 0.01 most common at n = 100 (7 of 10). The published rate of decline seems to be only a loose fit to this data, which is not surprising: it describes 28-day portland-cement concrete, while this data also includes slag, fly ash, superplasticizer and ages up to 365 days. The counts for every size, and the weight decays chosen, are in [`results/results.md`](results/results.md).
+With the ratio as the only input, tuning chose the weakest physics weight, λ = 0.01, in 9 of 10 seeds at n = 200 and in all 10 with all rows. With all features, λ = 0.01 was also the most common choice at every size (4 to 9 of 10 seeds), though each of the other three weights was chosen at some sizes. The published rate of decline seems to be only a loose fit to this data, which is not surprising: it describes 28-day portland-cement concrete, while this data also includes slag, fly ash, superplasticizer and ages up to 365 days. The counts for every size, and the weight decays chosen, are in [`results/results.md`](results/results.md).
 
 ### The other two figures
 
 ![Predicted against measured strength on the test split of seed 0](results/fig_pred_vs_measured.png)
 
-*Predicted against measured strength on the test split of seed 0, for models trained on all training rows. The formula (left) underpredicts the strongest mixes. The ratio-only models (bottom row) form horizontal bands, because every row with the same ratio gets the same prediction. In seed 0, linear regression beats the MF-PINN at this size, which happened in only 2 of the 10 seeds, so the ranking in this panel differs from the 10-seed averages.*
+*Predicted against measured strength on the test split of seed 0, for models trained on all training rows. The formula (left) underpredicts the strongest mixes. The ratio-only models (bottom row) form horizontal bands, because every row with the same ratio gets the same prediction. With all features in seed 0, linear regression beats the MF-PINN at this size, the only one of the 10 seeds where it does, so the ranking in this panel differs from the 10-seed averages.*
 
 ![Ratio-only models against the water-to-binder ratio, seed 0](results/fig_curves_ratio_only.png)
 
@@ -221,11 +235,11 @@ Smaller changes: the ratio column is labeled as the water-to-binder ratio it is;
 
 - **One small dataset.** 706 rows from 421 mixes. The 10 seeds re-split the same rows, so they show how sensitive the results are to the split and to initialization, not how they would carry over to new data. Their test splits overlap, so the seeds are not independent trials and the p-values are if anything too small.
 - **Small, non-significant gains.** Where the multi-fidelity models beat the HF-only network with all features, the average gain is under 0.6 MPa, smaller than its standard deviation across seeds, and no difference survives a correction for the number of comparisons.
-- **A known tuning problem at n = 200 and all.** Described under the results tables. The fix, cross-validation at every size, is identified but not yet applied, so the networks' n = 200 and all columns are the least reliable.
+- **A tuning change made with test results in view.** The switch to cross-validation at every size came after the first run's test results had been seen ([see the note](#why-cross-validation-at-every-size)). It rests on validation data and on consistency, and it changed only the networks' n = 200 and all results, but it was not a blind decision.
 - **A rough low-fidelity source.** The formula describes 28-day portland-cement concrete. Here it is fed w/b, which treats slag and fly ash as if they were cement, and applied to ages up to 365 days. Its constants come from reproductions of the PCA table, not the book itself, and ACI 211.1 was not checked directly.
 - **A narrow physics term.** It encodes only how strength falls as w/b rises, only between 0.38 and 0.79, and says nothing about age, slag, fly ash or superplasticizer.
 - **Not the classic multi-fidelity setting.** Because the formula is free to evaluate, this study doesn't test the case where low-fidelity data is a finite set of simulator runs that a network has to learn first.
-- **A small search.** One architecture, one learning rate, three weight decays and four physics weights. The MF-PINN chooses among 12 settings and the other networks among 3, which can help or hurt it when the tuning data is small.
+- **A small search.** One architecture, one learning rate, three weight decays, four physics weights and at most 6,000 epochs, which cross-validation chose in 6 of the 300 network runs (the `epochs` column of `results/runs.csv`), so the cap may have limited those. The MF-PINN chooses among 12 settings and the other networks among 3, which can help or hurt it when the tuning data is small.
 - **Point predictions only.** The models give no uncertainty estimates.
 
 ## 8. How to run
@@ -239,13 +253,15 @@ pip install -r requirements.txt
 python -m src.run_experiments
 ```
 
-This regenerates every table and figure in `results/` except the tuning check's two files (see below), overwriting the committed copies. The run in `results/` took 50.2 minutes with 10 worker processes on an Apple Silicon Mac. `--workers N` sets the number of processes (default: one per CPU core) and `--out DIR` writes somewhere else.
+This regenerates every table and figure in `results/` except the tuning check's two files (see below) and the archived first run, overwriting the committed copies. The run in `results/` took 67.5 minutes with 10 worker processes on an Apple Silicon Mac. `--workers N` sets the number of processes (default: one per CPU core) and `--out DIR` writes somewhere else.
 
-Each training job seeds its own random number generators, and PyTorch runs single-threaded in deterministic mode, so the numbers don't depend on how many workers run or in what order. A full rerun from a fresh clone, in an environment newly installed from `requirements.txt` with a different Python 3.11 patch release, reproduced `runs.csv`, `summary.csv` and all three figures byte for byte; `results.md` differed only in the recorded run time and Python version. Other hardware or library builds may give slightly different numbers.
+Each training job seeds its own random number generators, and PyTorch runs single-threaded in deterministic mode, so the numbers don't depend on how many workers run or in what order. A rerun of both scripts from a fresh clone, in an environment newly installed from `requirements.txt` with a different Python 3.11 patch release, reproduced `runs.csv`, `summary.csv`, all three figures and `tuning_check.csv` byte for byte; `results.md` differed only in the recorded run time and Python version, and `tuning_check.md` only in the run time. Other hardware or library builds may give slightly different numbers.
 
-For a quick check, `python -m src.run_experiments --seeds 1 --out quick_check` runs seed 0 only, in about 5 minutes on the same machine. Its `runs.csv` rows match the seed-0 rows of `results/runs.csv`; its ± values print as nan, because one seed has no spread.
+For a quick check, `python -m src.run_experiments --seeds 1 --out quick_check` runs seed 0 only, in 7.1 minutes on the same machine. Its `runs.csv` rows match the seed-0 rows of `results/runs.csv`; its ± values print as nan, because one seed has no spread.
 
-`python -m src.check_tuning` runs the validation-only tuning check quoted in Results, in 4.2 minutes with 10 workers, and writes `results/tuning_check.md` and `results/tuning_check.csv`. It reads the weight decays the main run chose from `results/runs.csv`, so run it after the main script.
+`python -m src.check_tuning` runs the validation-only comparison of the two tuning procedures quoted in the method, in 4.5 minutes with 10 workers, and writes `results/tuning_check.md` and `results/tuning_check.csv`. It doesn't depend on the main run's output.
+
+`results/first_run_results.md` is the first full run's `results.md` with an archive note added at the top; that run's code and per-seed rows are at commit 810c77a.
 
 To run the original class notebook, install Jupyter (`pip install jupyter`) and open `original/ECE_491_Final_Project_Max_Ernenwein_Alex_Picard.ipynb`. It reads the CSV from its own folder.
 
@@ -260,13 +276,14 @@ src/
   train.py           training loop, tuning, linear baseline
   report.py          metrics, tables and figures
   run_experiments.py the entry point
-  check_tuning.py    the validation-only check of the tuning at n = 200 and all
-results/    written by the entry point, except tuning_check.*
+  check_tuning.py    the validation-only comparison of the two tuning procedures
+results/    written by the entry point, except the last two entries
   results.md         every test-set table the README quotes, plus the run's software versions
   runs.csv           one row per input set, seed, training size and model
   summary.csv        mean and standard deviation of each metric
   fig_*.png          the three figures
   tuning_check.*     written by check_tuning.py
+  first_run_results.md  the first full run's results, archived
 ```
 
 ## References
