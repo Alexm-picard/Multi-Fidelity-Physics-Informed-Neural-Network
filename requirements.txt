@@ -1,0 +1,6 @@
+# Tested with Python 3.11. These exact versions produced the numbers in the README.
+torch==2.16.0
+numpy==2.4.6
+pandas==3.1.2
+scikit-learn==1.9.1
+matplotlib==3.11.2
